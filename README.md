@@ -11,7 +11,7 @@ Ein zweisprachiger Gutschein-Generator für ClavaStack. Wähle eine Druckvorlage
 - `animation/`: Blender-Szene und Erzeugungsskript für die erste Falte; das Anleitungsvideo verbindet diese Animation mit einem beschleunigten Ausschnitt des eigenen Tutorials. Das Foto des gefalteten Gutscheins stammt ebenfalls aus dem Tutorial.
 - `website/integration.patch`: Änderungen an Routing, Sprachwechsel, SEO, Analytics-Schutz und Cloudflare-Routen im Website-Repository.
 
-Die Produktivseite wird im bestehenden `next-clavastack`-Repository gebaut und deployed. Die Landingpage liegt unter `/de/bitcoin-lightning-verschenken`, der Generator darunter unter `/generator`. Die englische Version liegt unter `/gift-bitcoin-lightning` und `/gift-bitcoin-lightning/generator`. Alte englische URLs werden weitergeleitet. `sync-site.ps1` kopiert die Quelldateien und Bilder in einen angegebenen Next-Checkout. Die zwei für das Cloudflare-Routing notwendigen Einträge in `wrangler.jsonc` müssen dort erhalten bleiben.
+Die Produktivseite wird im bestehenden `next-clavastack`-Repository gebaut und deployed. Die Landingpage liegt unter `/de/bitcoin-lightning-verschenken`, der Generator darunter unter `/generator`. Die englische Version liegt unter `/gift-bitcoin-lightning` und `/gift-bitcoin-lightning/generator`. Alte englische URLs werden weitergeleitet. `sync-site.ps1` kopiert die Quelldateien und Bilder in einen angegebenen Next-Checkout. Die erforderlichen Cloudflare-Routen in `wrangler.jsonc` müssen dort erhalten bleiben.
 
 ```powershell
 ./sync-site.ps1 -SiteRoot 'C:/path/to/next-clavastack'
@@ -20,7 +20,7 @@ node --experimental-strip-types --test tests/gift-data.test.ts
 
 ## Daten und Grenzen
 
-QR-Erstellung, eigene Bilder und Cashu-Dekodierung laufen im Browser. Bei einem erkannten Blitz-Link wird ausschließlich die Geschenk-UUID an den ClavaStack-Endpunkt und von dort an Blitz übermittelt, um Betrag und Ablauf abzurufen. Der geheime Fragment-Schlüssel wird nicht versendet. Auf der Generatorseite wird der Google Tag Manager nicht geladen; die zugehörige Anpassung steht in `website/analytics.patch`. Ist der Abruf nicht möglich, können die Angaben aus der Wallet manuell eingetragen werden. Ein Datumseingabefeld enthält ein Kalendertag, keine Uhrzeit; kontrolliere die genaue Frist in Blitz.
+QR-Erstellung, eigene Bilder und Cashu-Dekodierung laufen im Browser. Bei einem erkannten Blitz-Link wird ausschließlich die Geschenk-UUID an den ClavaStack-Endpunkt und von dort an Blitz übermittelt, um Betrag und Ablauf abzurufen. Der geheime Fragment-Schlüssel wird nicht versendet. Auf der Generatorseite wird der Google Tag Manager nicht geladen; die aktuellen Anpassungen stehen in `website/integration.patch`. Ist der Abruf nicht möglich, können die Angaben aus der Wallet manuell eingetragen werden. Ein Datumseingabefeld enthält ein Kalendertag, keine Uhrzeit; kontrolliere die genaue Frist in Blitz.
 
 Cashu-Beträge ergeben sich aus den Proofs des Tokens (NUT-00). Die Anzeige prüft weder Signaturen noch den Einlösestatus. Cashu-Tokens haben kein allgemeines Ablaufdatum; eventuell vorhandene Einlösebedingungen müssen separat in der Wallet geprüft werden. Für Blitz wird nur ein Betrag in BTC/Sats automatisch angezeigt, nicht der Betrag von USD-Geschenken. Gift-Links und Tokens sind Inhaberwerte: Wer sie sieht, kann sie unter Umständen einlösen.
 
