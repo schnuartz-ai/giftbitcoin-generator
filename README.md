@@ -8,7 +8,7 @@ Ein zweisprachiger Gutschein-Generator für ClavaStack. Wähle eine Druckvorlage
 - `assets/`: die drei in der [Videobeschreibung](https://www.youtube.com/watch?v=DvxvrxqyjB4) verlinkten Originalvorlagen.
 - `website/`: Landingpage und Next.js-Routen inklusive Blitz-Metadaten-Proxy.
 - `tests/`: Format- und Browserprüfungen mit synthetischen Daten.
-- `animation/`: Blender-Szene und Erzeugungsskript für die erste Falte; das Anleitungsvideo verbindet diese Animation mit einem beschleunigten Ausschnitt des eigenen Tutorials. Das Foto des gefalteten Gutscheins stammt ebenfalls aus dem Tutorial.
+- `animation/`: Blender-Szene und Render-Skript für die vollständige 8-Sekunden-3D-Faltanimation. `fold.py` rendert aus dieser Projektstruktur das MP4 neu; dafür braucht man Blender und FFmpeg. Der mit „SAMPLE QR“ markierte Demo-Code führt zur ClavaStack-Webseite und ist kein einlösbares Bitcoin-Geschenk.
 - `website/integration.patch`: Änderungen an Routing, Sprachwechsel, SEO, Analytics-Schutz und Cloudflare-Routen im Website-Repository.
 
 Die Produktivseite wird im bestehenden `next-clavastack`-Repository gebaut und deployed. Die Landingpage liegt unter `/de/bitcoin-lightning-verschenken`, der Generator darunter unter `/generator`. Die englische Version liegt unter `/gift-bitcoin-lightning` und `/gift-bitcoin-lightning/generator`. Alte englische URLs werden weitergeleitet. `sync-site.ps1` kopiert die Quelldateien und Bilder in einen angegebenen Next-Checkout. Das Website-Projekt benötigt das Paket `jspdf` (Version 4.2.1 oder kompatibel). Die erforderlichen Cloudflare-Routen in `wrangler.jsonc` müssen dort erhalten bleiben.
@@ -35,4 +35,4 @@ Blitz-Geschenke werden mit Blitz eingelöst, Cashu-Tokens mit einer Cashu-kompat
 - [Blitz Gifts](https://blitzwalletapp.com/pages/gifts/)
 - [Blitz-Website: Gift-Metadaten](https://github.com/BlitzWallet/blitz-website/blob/main/netlify/handle-gift.js)
 
-Im Tutorial sind drei Bildvorlagen direkt verlinkt. Eine vierte Vorlage ist noch nicht identifiziert; zusätzlich ist ein eigener Bild-Upload verfügbar.
+Die Videobeschreibung und die verknüpfte Canva-Datei enthalten drei Originalvorlagen: Bitcoin, Geburtstag und Weihnachten. Der Generator bietet diese drei Vorlagen sowie einen eigenen Bild-Upload an.

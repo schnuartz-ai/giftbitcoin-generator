@@ -1,58 +1,330 @@
-import bpy, math, os
-from mathutils import Vector
+"""Render the printable Bitcoin gift voucher folding animation in Blender."""
+
 from pathlib import Path
-root=Path(__file__).resolve().parent.parent
-assets=root/'assets';frames=root/'qa'/'frames';frames.mkdir(parents=True,exist_ok=True)
-bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
-scene=bpy.context.scene;scene.render.engine='BLENDER_EEVEE';scene.eevee.taa_render_samples=8
-scene.render.resolution_x=720;scene.render.resolution_y=405;scene.render.resolution_percentage=100
-scene.render.image_settings.file_format='PNG';scene.render.fps=15;scene.frame_start=1;scene.frame_end=70
-scene.view_settings.view_transform='Standard';scene.world.color=(.04,.04,.04)
-w=4.2;h=2.988
-m=bpy.data.materials.new('Original Gutschein mit Beispiel-QR');m.use_nodes=True
-nodes=m.node_tree.nodes;links=m.node_tree.links;nodes.clear()
-out=nodes.new('ShaderNodeOutputMaterial');em=nodes.new('ShaderNodeEmission');tex=nodes.new('ShaderNodeTexImage');tex.image=bpy.data.images.load(str(assets/'bitcoin-demo-qr.png'));tex.image.pack();tex.interpolation='Linear';links.new(tex.outputs['Color'],em.inputs['Color']);links.new(em.outputs[0],out.inputs['Surface'])
-def poly(name, points, z=0):
- mesh=bpy.data.meshes.new(name);mesh.from_pydata([(x,y,z) for x,y in points],[],[list(range(len(points)))]);mesh.update()
- uv=mesh.uv_layers.new(name='UVMap')
- for face in mesh.polygons:
-  for li in face.loop_indices:
-   x,y,_=mesh.vertices[mesh.loops[li].vertex_index].co;uv.data[li].uv=((x+w/2)/w,(y+h/2)/h)
- obj=bpy.data.objects.new(name,mesh);bpy.context.collection.objects.link(obj);obj.data.materials.append(m);return obj
-# The horizontal fold makes a double-sided strip. Three diagonal hinges follow the printed guide lines.
-left=poly('Left QR panel',[(-2.1,0),(-2.1,1.494),(-.59,1.494)],.02)
-center=poly('Center triangle',[(-2.1,0),(-.59,1.494),(.9,0)],.015)
-top=poly('Middle triangle',[(-.59,1.494),(-.25,1.494),(.9,0)],.01)
-right=poly('Right panel',[(-.25,1.494),(2.1,1.494),(2.1,0),(.9,0)],.005)
-# Match the backing pieces to each front piece so the folded strip moves together.
-back_left=poly('Back left',[(-2.1,0),(-2.1,-1.494),(-.59,-1.494)],.01)
-back_center=poly('Back center',[(-2.1,0),(-.59,-1.494),(.9,0)],.01)
-back_top=poly('Back middle',[(-.59,-1.494),(-.25,-1.494),(.9,0)],.01)
-back_right=poly('Back right',[(-.25,-1.494),(2.1,-1.494),(2.1,0),(.9,0)],.01)
-def smooth(t,a,b):
- v=max(0,min(1,(t-a)/(b-a)));return v*v*(3-2*v)
-def turn(p,origin,axis,angle):
- v=p-origin;return origin+v*math.cos(angle)+axis.cross(v)*math.sin(angle)+axis*(axis.dot(v))*(1-math.cos(angle))
-def animate(obj, backing, side):
- initial=[v.co.copy() for v in obj.data.vertices];obj.shape_key_add(name='Basis')
- for frame in range(2,151,2):
-  shape=obj.shape_key_add(name=f'Fold_{frame:03d}')
-  for i,p in enumerate(initial):
-   p=p.copy()
-   if backing:p=turn(p,Vector((0,0,0)),Vector((1,0,0)),math.pi*smooth(frame,20,54))
-   if side=='left':p=turn(p,Vector((-2.1,0,0)),Vector((1.51,1.494,0)).normalized(),math.pi*smooth(frame,68,100))
-   if side=='right':p=turn(p,Vector((-.25,1.494,0)),Vector((1.15,-1.494,0)).normalized(),-math.pi*smooth(frame,110,140))
-   shape.data[i].co=p
-  shape.value=0;shape.keyframe_insert(data_path='value',frame=frame-2);shape.value=1;shape.keyframe_insert(data_path='value',frame=frame)
-  if frame<150:shape.value=0;shape.keyframe_insert(data_path='value',frame=frame+2)
-for obj,back,side in [(left,False,'left'),(center,False,''),(top,False,''),(right,False,'right'),(back_left,True,'left'),(back_center,True,''),(back_top,True,''),(back_right,True,'right')]:animate(obj,back,side)
-# Very dark blue backdrop, with soft shadows from the paper.
-bpy.ops.mesh.primitive_plane_add(size=200,location=(0,0,-.25));table=bpy.context.object
-tm=bpy.data.materials.new('ClavaStack blue');tm.use_nodes=True;bs=tm.node_tree.nodes.get('Principled BSDF');bs.inputs['Base Color'].default_value=(.009,.028,.05,1);bs.inputs['Roughness'].default_value=1;table.data.materials.append(tm)
-bpy.ops.object.light_add(type='AREA',location=(0,-1,7));bpy.context.object.data.energy=600;bpy.context.object.data.size=7
-bpy.ops.object.camera_add(location=(0,-3.5,8.5));cam=bpy.context.object;cam.rotation_euler=(Vector((0,0,0))-cam.location).to_track_quat('-Z','Y').to_euler();cam.data.type='ORTHO';cam.data.ortho_scale=5.6;scene.camera=cam
-scene.render.filepath=str(frames/'fold-');bpy.ops.wm.save_as_mainfile(filepath=str(root/'animation'/'gift-fold.blend'))
-if os.environ.get('GIFT_SAMPLE'):
- for f in [1,54,100,145]:
-  scene.frame_set(f);scene.render.filepath=str(root/'qa'/f'fold-v2-{f}.png');bpy.ops.render.render(write_still=True)
-else:bpy.ops.render.render(animation=True)
+from math import pi
+import os
+import shutil
+import subprocess
+import tempfile
+
+import bpy
+from mathutils import Matrix, Vector
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SITE_ASSETS = ROOT / "public" / "giftbitcoin-generator"
+ASSET_DIR = SITE_ASSETS if SITE_ASSETS.exists() else ROOT / "assets"
+ANIMATION_DIR = ROOT / "scripts" if SITE_ASSETS.exists() else ROOT / "animation"
+ART = ASSET_DIR / "bitcoin-demo-qr.png"
+SAMPLE_QR = ASSET_DIR / "sample-qr.png"
+OUTPUT = ASSET_DIR / "folding-guide.mp4"
+BLEND = ANIMATION_DIR / ("gift-voucher-fold.blend" if SITE_ASSETS.exists() else "gift-fold.blend")
+
+SHEET_W = 4.0
+SHEET_H = 2.84
+HALF_W = SHEET_W / 2
+HALF_H = SHEET_H / 2
+
+
+def material_for_print(name, image):
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    nodes.clear()
+    links = material.node_tree.links
+
+    output = nodes.new("ShaderNodeOutputMaterial")
+    output.location = (600, 80)
+    mix = nodes.new("ShaderNodeMixShader")
+    mix.location = (380, 80)
+    geometry = nodes.new("ShaderNodeNewGeometry")
+    geometry.location = (-180, 240)
+    printed = nodes.new("ShaderNodeBsdfPrincipled")
+    printed.location = (100, 160)
+    printed.inputs["Roughness"].default_value = 0.62
+    texture = nodes.new("ShaderNodeTexImage")
+    texture.location = (-180, 0)
+    texture.image = image
+    texture.interpolation = "Linear"
+    links.new(texture.outputs["Color"], printed.inputs["Base Color"])
+
+    reverse = nodes.new("ShaderNodeBsdfPrincipled")
+    reverse.location = (100, -120)
+    reverse.inputs["Base Color"].default_value = (0.98, 0.965, 0.91, 1)
+    reverse.inputs["Roughness"].default_value = 0.7
+    links.new(geometry.outputs["Backfacing"], mix.inputs[0])
+    links.new(printed.outputs["BSDF"], mix.inputs[1])
+    links.new(reverse.outputs["BSDF"], mix.inputs[2])
+    links.new(mix.outputs[0], output.inputs["Surface"])
+    return material
+
+
+def flat_material(name, color, roughness=0.7):
+    material = bpy.data.materials.new(name)
+    material.diffuse_color = (*color, 1)
+    material.use_nodes = True
+    bsdf = material.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1)
+    bsdf.inputs["Roughness"].default_value = roughness
+    return material
+
+
+def empty(name, parent=None, location=(0, 0, 0)):
+    obj = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(obj)
+    obj.empty_display_type = "PLAIN_AXES"
+    obj.empty_display_size = 0.2
+    obj.location = location
+    if parent:
+        obj.parent = parent
+        obj.matrix_parent_inverse = Matrix.Identity(4)
+    return obj
+
+
+def make_panel(name, bounds, material, parent=None):
+    x0, x1, y0, y1 = bounds
+    vertices = [(x0, y0, 0), (x1, y0, 0), (x1, y1, 0), (x0, y1, 0)]
+    faces = [(0, 1, 2, 3)]
+    mesh = bpy.data.meshes.new(f"{name} paper mesh")
+    mesh.from_pydata(vertices, [], faces)
+    mesh.update()
+
+    uv_layer = mesh.uv_layers.new(name="Whole printed sheet")
+    for loop in mesh.loops:
+        x, y, _ = vertices[loop.vertex_index]
+        uv_layer.data[loop.index].uv = ((x + HALF_W) / SHEET_W, (y + HALF_H) / SHEET_H)
+
+    panel = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(panel)
+    panel.data.materials.append(material)
+    if parent:
+        panel.parent = parent
+        panel.matrix_parent_inverse = Matrix.Identity(4)
+
+    paper = panel.modifiers.new("Light paper stock", "SOLIDIFY")
+    paper.thickness = 0.009
+    paper.offset = 0
+    bevel = panel.modifiers.new("Soft cut paper edges", "BEVEL")
+    bevel.width = 0.009
+    bevel.segments = 2
+    return panel
+
+
+def make_plane(name, width, height, material, parent, location=(0, 0, 0), uv_rect=None):
+    cx, cy, cz = location
+    x0, x1 = cx - width / 2, cx + width / 2
+    y0, y1 = cy - height / 2, cy + height / 2
+    verts = [(x0, y0, cz), (x1, y0, cz), (x1, y1, cz), (x0, y1, cz)]
+    mesh = bpy.data.meshes.new(f"{name} mesh")
+    mesh.from_pydata(verts, [], [(0, 1, 2, 3)])
+    mesh.update()
+    uv = mesh.uv_layers.new(name="Printed QR")
+    if uv_rect:
+        u0, v0, u1, v1 = uv_rect
+        coords = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+        for loop in mesh.loops:
+            uv.data[loop.index].uv = coords[loop.vertex_index]
+    else:
+        for loop in mesh.loops:
+            x, y, _ = verts[loop.vertex_index]
+            uv.data[loop.index].uv = ((x - x0) / width, (y - y0) / height)
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    obj.data.materials.append(material)
+    obj.parent = parent
+    obj.matrix_parent_inverse = Matrix.Identity(4)
+    return obj
+
+
+def key_rotation(obj, frame, axis, angle):
+    obj.rotation_euler[axis] = angle
+    obj.keyframe_insert(data_path="rotation_euler", frame=frame)
+
+
+def soften_animation(obj):
+    # Blender's default keyframe interpolation is eased Bezier.
+    return
+
+
+def aim_at(obj, point):
+    obj.rotation_euler = (Vector(point) - obj.location).to_track_quat("-Z", "Y").to_euler()
+
+
+def main():
+    bpy.ops.object.select_all(action="SELECT")
+    bpy.ops.object.delete(use_global=False)
+
+    scene = bpy.context.scene
+    scene.render.engine = "BLENDER_EEVEE"
+    scene.render.resolution_x = 1280
+    scene.render.resolution_y = 720
+    scene.render.resolution_percentage = 100
+    scene.render.fps = 24
+    scene.frame_start = 1
+    scene.frame_end = 192
+    scene.render.image_settings.color_mode = "RGB"
+    scene.render.film_transparent = False
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.filepath = "//fold-"
+    scene.view_settings.view_transform = "AgX"
+
+    image = bpy.data.images.load(str(ART), check_existing=True)
+    image.pack()
+    qr_image = bpy.data.images.load(str(SAMPLE_QR), check_existing=True)
+    qr_image.pack()
+    paper_print = material_for_print("ClavaStack orange-and-white printed voucher", image)
+    cream = flat_material("Warm white QR card", (0.99, 0.98, 0.94))
+    desk_mat = flat_material("Midnight blue studio tabletop", (0.012, 0.025, 0.043))
+    qr_material = material_for_print("Printed sample QR", qr_image)
+
+    # The four print quadrants share one continuous image. Their separate
+    # hinges make the paper fold in a clear, realistic two-step sequence.
+    root = empty("Voucher hinge root", location=(0, 0, 0.025))
+    vertical_hinge = empty("Fold 1 - right panel inward", root)
+    horizontal_left = empty("Fold 2 - lower left panel up", root)
+    horizontal_right = empty("Fold 3 - lower right panel up", vertical_hinge)
+
+    make_panel("Fixed upper left", (-HALF_W, 0, 0, HALF_H), paper_print, root)
+    make_panel("Upper right", (0, HALF_W, 0, HALF_H), paper_print, vertical_hinge)
+    make_panel("Lower left", (-HALF_W, 0, -HALF_H, 0), paper_print, horizontal_left)
+    make_panel("Lower right", (0, HALF_W, -HALF_H, 0), paper_print, horizontal_right)
+
+    for axis in (0, 1, 2):
+        key_rotation(vertical_hinge, 1, axis, 0)
+        key_rotation(horizontal_left, 1, axis, 0)
+        key_rotation(horizontal_right, 1, axis, 0)
+    key_rotation(vertical_hinge, 34, 1, 0)
+    key_rotation(vertical_hinge, 64, 1, pi)
+    key_rotation(horizontal_left, 76, 0, 0)
+    key_rotation(horizontal_left, 106, 0, pi)
+    key_rotation(horizontal_right, 118, 0, 0)
+    key_rotation(horizontal_right, 148, 0, pi)
+    for hinge in (vertical_hinge, horizontal_left, horizontal_right):
+        soften_animation(hinge)
+
+    # A QR sample appears on the outside after the folds, marked as a demo so
+    # no one mistakes the visual preview for a funded gift.
+    reveal = empty("Sample QR revealed on the finished gift", horizontal_right, (HALF_W / 2, -HALF_H / 2, 0.025))
+    reveal.scale = (0.001, 0.001, 0.001)
+    reveal.keyframe_insert(data_path="scale", frame=1)
+    reveal.keyframe_insert(data_path="scale", frame=145)
+    reveal.scale = (1, 1, 1)
+    reveal.keyframe_insert(data_path="scale", frame=166)
+    reveal.keyframe_insert(data_path="scale", frame=192)
+    soften_animation(reveal)
+
+    make_plane("Folded gift outer face", 1.96, 1.38, cream, reveal, (0, 0, 0))
+    make_plane("Sample QR code", 0.84, 0.84, qr_material, reveal, (0, 0, 0.008))
+    ink = flat_material("Ink on sample card", (0.04, 0.08, 0.13), 0.55)
+    for name, wording, local_y, text_size in (
+        ("Gift card title", "BITCOIN GIFT", -0.49, 0.12),
+        ("Sample QR disclaimer", "SAMPLE QR", 0.49, 0.12),
+    ):
+        text_curve = bpy.data.curves.new(name, "FONT")
+        text_curve.body = wording
+        text_curve.align_x = "CENTER"
+        text_curve.align_y = "CENTER"
+        text_curve.size = text_size
+        text_curve.extrude = 0.001
+        text = bpy.data.objects.new(name, text_curve)
+        bpy.context.collection.objects.link(text)
+        text.parent = reveal
+        text.matrix_parent_inverse = Matrix.Identity(4)
+        text.location = (0, local_y, 0.014)
+        text.rotation_euler.z = pi
+        text.data.materials.append(ink)
+
+    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.085))
+    table = bpy.context.object
+    table.name = "Dark tabletop"
+    table.data.materials.append(desk_mat)
+
+    bpy.ops.object.camera_add(location=(0.2, -1.7, 8.3))
+    camera = bpy.context.object
+    camera.name = "Voucher product camera"
+    camera.data.type = "ORTHO"
+    camera.data.ortho_scale = 6.25
+    camera.data.keyframe_insert(data_path="ortho_scale", frame=1)
+    camera.data.ortho_scale = 4.2
+    camera.data.keyframe_insert(data_path="ortho_scale", frame=166)
+    camera.data.keyframe_insert(data_path="ortho_scale", frame=192)
+    target = empty("Camera follows folded gift")
+    target.location = (0, 0, 0)
+    target.keyframe_insert(data_path="location", frame=1)
+    target.location = (-HALF_W / 2, HALF_H / 2, 0.025)
+    target.keyframe_insert(data_path="location", frame=166)
+    target.keyframe_insert(data_path="location", frame=192)
+    tracking = camera.constraints.new(type="TRACK_TO")
+    tracking.target = target
+    tracking.track_axis = "TRACK_NEGATIVE_Z"
+    tracking.up_axis = "UP_Y"
+    scene.camera = camera
+
+    bpy.ops.object.light_add(type="AREA", location=(-2.8, -2.3, 5.2))
+    key = bpy.context.object
+    key.name = "Large soft key light"
+    key.data.energy = 760
+    key.data.shape = "DISK"
+    key.data.size = 5.0
+    aim_at(key, (0, 0, 0))
+
+    bpy.ops.object.light_add(type="AREA", location=(3.0, 2.0, 4.0))
+    fill = bpy.context.object
+    fill.name = "Warm orange edge light"
+    fill.data.energy = 420
+    fill.data.color = (1.0, 0.55, 0.23)
+    fill.data.size = 3.0
+    aim_at(fill, (0, 0, 0))
+
+    world = bpy.data.worlds.new("Midnight studio world")
+    scene.world = world
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.01, 0.018, 0.03, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.35
+
+    scene.render.filepath = "//fold-"
+    scene.frame_set(40)
+    Path(ROOT / "qa").mkdir(exist_ok=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(BLEND))
+    scene.render.filepath = str(ROOT / "qa" / "blender-fold-preview.png")
+    bpy.ops.render.render(write_still=True)
+
+    if os.environ.get("FOLD_PREVIEW_ONLY") != "1":
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise RuntimeError("ffmpeg is required to encode the Blender render as MP4")
+        frame_dir = Path(tempfile.mkdtemp(prefix="clavastack-gift-fold-"))
+        try:
+            scene.render.resolution_percentage = 75
+            scene.render.image_settings.file_format = "PNG"
+            scene.render.filepath = str(frame_dir / "fold-")
+            bpy.ops.render.render(animation=True)
+            subprocess.run(
+                [
+                    ffmpeg,
+                    "-y",
+                    "-framerate",
+                    str(scene.render.fps),
+                    "-i",
+                    str(frame_dir / "fold-%04d.png"),
+                    "-c:v",
+                    "libx264",
+                    "-preset",
+                    "medium",
+                    "-crf",
+                    "23",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-movflags",
+                    "+faststart",
+                    str(OUTPUT),
+                ],
+                check=True,
+            )
+        finally:
+            shutil.rmtree(frame_dir, ignore_errors=True)
+        print(f"Rendered {OUTPUT}")
+
+
+if __name__ == "__main__":
+    main()
