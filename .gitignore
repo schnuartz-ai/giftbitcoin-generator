@@ -3,3 +3,4 @@ node_modules/
 qa/
 *.log
 .env*
+*.blend1

@@ -1,0 +1,94 @@
+diff --git a/src/components/Analytics.tsx b/src/components/Analytics.tsx
+index 626a516..b202a54 100644
+--- a/src/components/Analytics.tsx
++++ b/src/components/Analytics.tsx
+@@ -63,7 +63,7 @@ export default function Analytics() {
+       {/* Google Tag Manager */}
+       <Script id="gtm-loader" strategy="afterInteractive">
+         {`
+-          (function(w,d,s,l,i){var path=w.location.pathname; if(path.endsWith("/")) path=path.slice(0,-1); if (["/bitcoin-lightning-verschenken/generator","/de/bitcoin-lightning-verschenken/generator","/en/bitcoin-lightning-verschenken/generator"].includes(path)) return; w.__csGtmLoaded=true;w[l]=w[l]||[];w[l].push({'gtm.start':
++          (function(w,d,s,l,i){var path=w.location.pathname; if(path.endsWith("/")) path=path.slice(0,-1); if (["/bitcoin-lightning-verschenken/generator","/de/bitcoin-lightning-verschenken/generator","/en/bitcoin-lightning-verschenken/generator","/gift-bitcoin-lightning/generator","/en/gift-bitcoin-lightning/generator","/de/gift-bitcoin-lightning/generator"].includes(path)) return; w.__csGtmLoaded=true;w[l]=w[l]||[];w[l].push({'gtm.start':
+           new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+           j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+           'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+diff --git a/src/components/SiteHeader.tsx b/src/components/SiteHeader.tsx
+index 0bba55a..da5aa9c 100644
+--- a/src/components/SiteHeader.tsx
++++ b/src/components/SiteHeader.tsx
+@@ -48,6 +48,9 @@ export default function SiteHeader({ locale }: { locale: string }) {
+   const [menuOpen, setMenuOpen] = useState(false);
+   const [langOpen, setLangOpen] = useState(false);
+   const pathname = usePathname();
++  const giftRoute = pathname.match(/^\/(?:bitcoin-lightning-verschenken|gift-bitcoin-lightning)(\/generator)?$/);
++  const englishPath = giftRoute ? `/gift-bitcoin-lightning${giftRoute[1] || ""}` : pathname;
++  const germanPath = giftRoute ? `/bitcoin-lightning-verschenken${giftRoute[1] || ""}` : pathname;
+   const usesDedicatedHeader = ["/premium-security", "/security-talk"].some(
+     (route) => pathname === route || pathname.startsWith(`${route}/`)
+   );
+@@ -133,8 +136,8 @@ export default function SiteHeader({ locale }: { locale: string }) {
+               </svg>
+             </button>
+             <div className="lang-switch__menu" role="menu">
+-              <Link href={pathname} locale="en" data-lang="en" role="menuitem" onClick={closeMenu}>English</Link>
+-              <Link href={pathname} locale="de" data-lang="de" role="menuitem" onClick={closeMenu}>Deutsch</Link>
++              <Link href={englishPath} locale="en" data-lang="en" role="menuitem" onClick={closeMenu}>English</Link>
++              <Link href={germanPath} locale="de" data-lang="de" role="menuitem" onClick={closeMenu}>Deutsch</Link>
+             </div>
+           </div>
+ 
+diff --git a/src/lib/seo.ts b/src/lib/seo.ts
+index 5e909d0..a62fffe 100644
+--- a/src/lib/seo.ts
++++ b/src/lib/seo.ts
+@@ -11,7 +11,8 @@ function normalizePath(path: string): string {
+  */
+ export function localePath(locale: string, path: string = ""): string {
+   const clean = normalizePath(path);
+-  return locale === "de" ? `/de${clean}` : clean || "/";
++  const english = clean.replace(/^\/bitcoin-lightning-verschenken(?=\/generator$|$)/, "/gift-bitcoin-lightning");
++  return locale === "de" ? `/de${clean}` : english || "/";
+ }
+ 
+ export function canonicalUrl(locale: string, path: string = ""): string {
+diff --git a/src/middleware.ts b/src/middleware.ts
+index e1250e8..e11cd37 100644
+--- a/src/middleware.ts
++++ b/src/middleware.ts
+@@ -45,6 +45,25 @@ export default function middleware(request: NextRequest) {
+     }
+   }
+ 
++  // The gift landing page has a translated English URL. Keep old links valid.
++  const giftPath = request.nextUrl.pathname.replace(/\/$/, "");
++  const legacyGift = giftPath.match(/^\/(?:en\/)?bitcoin-lightning-verschenken(\/generator)?$/);
++  const prefixedGift = giftPath.match(/^\/(en|de)\/gift-bitcoin-lightning(\/generator)?$/);
++  if (legacyGift || prefixedGift) {
++    const url = request.nextUrl.clone();
++    const suffix = (legacyGift ? legacyGift[1] : prefixedGift?.[2]) || "";
++    url.pathname = prefixedGift?.[1] === "de" ? `/de/bitcoin-lightning-verschenken${suffix}` : `/gift-bitcoin-lightning${suffix}`;
++    return NextResponse.redirect(url, 308);
++  }
++  const englishGift = giftPath.match(/^\/gift-bitcoin-lightning(\/generator)?$/);
++  if (englishGift) {
++    const url = request.nextUrl.clone();
++    url.pathname = `/en/bitcoin-lightning-verschenken${englishGift[1] || ""}`;
++    const headers = new Headers(request.headers);
++    headers.set("X-NEXT-INTL-LOCALE", "en");
++    return NextResponse.rewrite(url, { request: { headers } });
++  }
++
+   const generator = generatorRoute(request.nextUrl.pathname);
+   if (generator) {
+     if (generator.kind === "redirect") return NextResponse.redirect(new URL(generator.destination, request.url), 308);
+diff --git a/wrangler.jsonc b/wrangler.jsonc
+index e3130af..c4a2b62 100644
+--- a/wrangler.jsonc
++++ b/wrangler.jsonc
+@@ -48,6 +48,7 @@
+     { "pattern": "clavastack.com/specter-shield-lite*", "zone_name": "clavastack.com" },
+     { "pattern": "clavastack.com/buy-bitcoin*", "zone_name": "clavastack.com" },
+     { "pattern": "clavastack.com/bitcoin-lightning-verschenken*", "zone_name": "clavastack.com" },
++    { "pattern": "clavastack.com/gift-bitcoin-lightning*", "zone_name": "clavastack.com" },
+     { "pattern": "clavastack.com/giftbitcoin-generator/*", "zone_name": "clavastack.com" },
+     { "pattern": "clavastack.com/security*", "zone_name": "clavastack.com" },
+     { "pattern": "clavastack.com/about*", "zone_name": "clavastack.com" },

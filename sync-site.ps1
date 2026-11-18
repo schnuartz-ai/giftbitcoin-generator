@@ -11,5 +11,5 @@ Copy-Item -LiteralPath (Join-Path $root "website/Landing.tsx"),(Join-Path $root 
 Copy-Item -LiteralPath (Join-Path $root "website/landing-page.tsx") -Destination (Join-Path $target "page.tsx")
 Copy-Item -LiteralPath (Join-Path $root "website/generator-page.tsx") -Destination (Join-Path $generator "page.tsx")
 Copy-Item -LiteralPath (Join-Path $root "website/api-route.ts") -Destination (Join-Path $api "route.ts")
-Copy-Item -Path (Join-Path $root "assets/*.png") -Destination $assets
-Write-Output "Quellen kopiert. Cloudflare-Routen in wrangler.jsonc separat prüfen."
+Copy-Item -Path (Join-Path $root "assets/*.png"),(Join-Path $root "assets/*.webp"),(Join-Path $root "assets/*.mp4") -Destination $assets
+Write-Output "Quellen kopiert. Routing und Analytics-Schutz aus website/integration.patch separat prüfen."

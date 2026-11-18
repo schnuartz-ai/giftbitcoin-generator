@@ -8,8 +8,10 @@ Ein zweisprachiger Gutschein-Generator für ClavaStack. Wähle eine Druckvorlage
 - `assets/`: die drei in der [Videobeschreibung](https://www.youtube.com/watch?v=DvxvrxqyjB4) verlinkten Originalvorlagen.
 - `website/`: Landingpage und Next.js-Routen inklusive Blitz-Metadaten-Proxy.
 - `tests/`: Format- und Browserprüfungen mit synthetischen Daten.
+- `animation/`: Blender-Szene und Erzeugungsskript für die erste Falte; das Anleitungsvideo verbindet diese Animation mit einem beschleunigten Ausschnitt des eigenen Tutorials. Das Foto des gefalteten Gutscheins stammt ebenfalls aus dem Tutorial.
+- `website/integration.patch`: Änderungen an Routing, Sprachwechsel, SEO, Analytics-Schutz und Cloudflare-Routen im Website-Repository.
 
-Die Produktivseite wird im bestehenden `next-clavastack`-Repository gebaut und deployed. Die Landingpage liegt unter `/de/bitcoin-lightning-verschenken`, der Generator darunter unter `/generator`. Die englische Version liegt ohne `/de` unter denselben Pfaden. `sync-site.ps1` kopiert die Quelldateien und Bilder in einen angegebenen Next-Checkout. Die zwei für das Cloudflare-Routing notwendigen Einträge in `wrangler.jsonc` müssen dort erhalten bleiben.
+Die Produktivseite wird im bestehenden `next-clavastack`-Repository gebaut und deployed. Die Landingpage liegt unter `/de/bitcoin-lightning-verschenken`, der Generator darunter unter `/generator`. Die englische Version liegt unter `/gift-bitcoin-lightning` und `/gift-bitcoin-lightning/generator`. Alte englische URLs werden weitergeleitet. `sync-site.ps1` kopiert die Quelldateien und Bilder in einen angegebenen Next-Checkout. Die zwei für das Cloudflare-Routing notwendigen Einträge in `wrangler.jsonc` müssen dort erhalten bleiben.
 
 ```powershell
 ./sync-site.ps1 -SiteRoot 'C:/path/to/next-clavastack'

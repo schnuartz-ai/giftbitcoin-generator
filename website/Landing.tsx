@@ -1,2 +1,53 @@
 import styles from "./landing.module.css";
-export default function Landing({locale}: {locale:"de"|"en"}) {const de=locale==="de", prefix=de?"/de":""; return <main className={styles.root}><div className={styles.wrap}><section className={styles.hero}><div><h1>{de?"Bitcoin verschenken":"Give the gift of Bitcoin"}</h1><p>{de?"Ein Geschenk, das neugierig macht: Gestalte einen Bitcoin-Gutschein oder hilf jemandem, Bitcoin selbst aufzubewahren.":"Give someone a reason to get curious: create a Bitcoin voucher or help them hold their own bitcoin."}</p><div className={styles.actions}><a className={styles.button} href={`${prefix}/bitcoin-lightning-verschenken/generator`}>{de?"Gutschein gestalten":"Create a voucher"}</a><a className={styles.outline} href={`${prefix}/uncle-jim-wallet`}>{de?"Uncle Jim Wallet entdecken":"Explore Uncle Jim Wallet"}</a></div></div><img src="/giftbitcoin-generator/geburtstag.png" alt={de?"Bitcoin-Gutschein zum Geburtstag":"Bitcoin birthday voucher"}/></section><section className={styles.section}><h2>{de?"Zwei Wege, Bitcoin zu verschenken":"Two ways to give Bitcoin"}</h2><p className={styles.intro}>{de?"Wähle, was zu deinem Geschenk und der beschenkten Person passt.":"Choose the approach that suits your gift and its recipient."}</p><div className={styles.options}><article className={styles.option}><h3>{de?"Ein Gutschein zum Einlösen":"A redeemable voucher"}</h3><p>{de?"Erstelle in Blitz Wallet ein Geschenk oder sende einen Cashu-Token. Mit unserem Generator wird daraus ein Gutschein zum Ausdrucken.":"Create a gift in Blitz Wallet or send a Cashu token. Turn it into a printable voucher with the generator."}</p><a href={`${prefix}/bitcoin-lightning-verschenken/generator`}>{de?"Zum Gutschein-Generator":"Open the voucher generator"} →</a></article><article className={styles.option}><h3>Uncle Jim Wallet</h3><p>{de?"Hilf Freunden oder Familie beim Einstieg in die Selbstverwahrung. Das Uncle Jim Wallet ist wie eine Bitcoin-Spardose für längeres Aufbewahren.":"Help friends or family get started with self-custody. The Uncle Jim Wallet is like a Bitcoin piggy bank for longer-term storage."}</p><a href={`${prefix}/uncle-jim-wallet`}>{de?"Mehr über Uncle Jim":"Learn about Uncle Jim"} →</a></article></div></section><section className={`${styles.section} ${styles.how}`}><h2>{de?"So funktioniert der Gutschein":"How the voucher works"}</h2><p>{de?"Erstelle zuerst in der Blitz Wallet ein Bitcoin-Geschenk und kopiere den Geschenklink. Alternativ kannst du einen Cashu-Token in einer kompatiblen Wallet, zum Beispiel Cashu.me, erstellen. Wähle dann eine Vorlage und füge den Link oder Token in den Generator ein.":"First create a Bitcoin gift in Blitz Wallet and copy its gift link. Alternatively create a Cashu token in a compatible wallet such as Cashu.me. Then choose a template and paste the link or token into the generator."}</p><p>{de?"Blitz-Geschenke werden mit Blitz eingelöst. Cashu-Tokens benötigen eine kompatible Cashu-Wallet und vertrauen auf die jeweilige Mint. Das Geschenk ist erst finanziert, wenn du es in deiner Wallet erstellt hast.":"Blitz gifts are claimed in Blitz. Cashu tokens need a compatible Cashu wallet and rely on their mint. The gift is funded only when you create it in your wallet."}</p><a className={styles.button} href={`${prefix}/bitcoin-lightning-verschenken/generator`}>{de?"Jetzt Gutschein gestalten":"Design a voucher"}</a></section></div></main>}
+
+type Props = { locale: "de" | "en" };
+
+export default function Landing({ locale }: Props) {
+  const de = locale === "de";
+  const generator = de ? "/de/bitcoin-lightning-verschenken/generator" : "/gift-bitcoin-lightning/generator";
+  const uncleJim = de ? "/de/uncle-jim-wallet" : "/uncle-jim-wallet";
+  return (
+    <main id="main-content" className={styles.root}>
+      <div className={styles.wrap}>
+        <section className={styles.hero}>
+          <div className={styles.heroCopy}>
+            <h1>{de ? "Bitcoin verschenken" : "Give the gift of Bitcoin"}</h1>
+            <p>{de ? "Ein Geschenk, das neugierig macht: Gestalte einen Bitcoin-Gutschein zum Falten oder hilf jemandem, Bitcoin selbst aufzubewahren." : "A gift that sparks curiosity: create a foldable Bitcoin voucher or help someone hold their own bitcoin."}</p>
+            <div className={styles.actions}>
+              <a className={styles.button} href={generator}>{de ? "Gutschein gestalten" : "Create a voucher"}</a>
+              <a className={styles.outline} href={uncleJim}>{de ? "Uncle Jim Wallet entdecken" : "Explore Uncle Jim Wallet"}</a>
+            </div>
+          </div>
+          <div className={styles.heroVisual}>
+            <figure className={styles.finished}><img src="/giftbitcoin-generator/folded-preview.webp" alt={de ? "Beispiel eines gefalteten Bitcoin-Gutscheins" : "Example of a folded Bitcoin voucher"}/><figcaption>{de ? "So kann dein Gutschein aussehen" : "Your finished voucher"}</figcaption></figure>
+            <figure className={styles.opened}><img src="/giftbitcoin-generator/bitcoin-demo-qr.png" alt={de ? "Geöffnete Gutscheinvorlage mit einem Beispiel-QR-Code" : "Open voucher template with an example QR code"}/><figcaption>{de ? "Die Vorlage mit Beispiel-QR-Code" : "The template with a sample QR code"}</figcaption></figure>
+          </div>
+        </section>
+        <section className={styles.section}>
+          <h2>{de ? "Zwei Wege, Bitcoin zu verschenken" : "Two ways to give Bitcoin"}</h2>
+          <p className={styles.intro}>{de ? "Wähle, was zu deinem Geschenk und der beschenkten Person passt." : "Choose the approach that suits your gift and its recipient."}</p>
+          <div className={styles.options}>
+            <article className={styles.option}>
+              <div><h3>{de ? "Ein Gutschein zum Einlösen" : "A redeemable voucher"}</h3><p>{de ? "Erstelle in Blitz Wallet ein Geschenk oder sende einen Cashu-Token. Mit unserem Generator wird daraus ein Gutschein zum Ausdrucken und Falten." : "Create a gift in Blitz Wallet or send a Cashu token. Turn it into a printable, foldable voucher with the generator."}</p><a href={generator}>{de ? "Zum Gutschein-Generator" : "Open the voucher generator"} <span aria-hidden="true">→</span></a></div>
+              <img className={styles.voucherThumb} src="/giftbitcoin-generator/bitcoin-demo-qr.png" alt={de ? "Bitcoin-Gutschein mit Beispiel-QR-Code" : "Bitcoin voucher with a sample QR code"} loading="lazy"/>
+            </article>
+            <article className={`${styles.option} ${styles.uncleOption}`}>
+              <div><h3>Uncle Jim Wallet</h3><p>{de ? "Hilf Freunden oder Familie beim Einstieg in die Selbstverwahrung. Das Uncle Jim Wallet ist wie eine Bitcoin-Spardose für längeres Aufbewahren." : "Help friends or family get started with self-custody. The Uncle Jim Wallet is like a Bitcoin piggy bank for longer-term storage."}</p><a href={uncleJim}>{de ? "Mehr über Uncle Jim" : "Learn about Uncle Jim"} <span aria-hidden="true">→</span></a></div>
+              <img className={styles.uncleImage} src="/giftbitcoin-generator/uncle-jim-gift.png" alt={de ? "Uncle Jim Wallet als Geschenk mit Schleife" : "Uncle Jim Wallet gift wrapped with a ribbon"} loading="lazy"/>
+            </article>
+          </div>
+        </section>
+        <section className={`${styles.section} ${styles.folding}`}>
+          <div><h2>{de ? "Ausdrucken und falten" : "Print and fold"}</h2><p className={styles.intro}>{de ? "Aus deiner Vorlage wird ein kleines Geschenk zum Anfassen. Die erste Falte siehst du als Animation, danach folgen die echten Faltschritte aus dem Tutorial." : "Turn your template into a gift you can hold. The first fold is animated, followed by the actual folding steps from the tutorial."}</p><a className={styles.textLink} href="https://www.youtube.com/watch?v=DvxvrxqyjB4&t=747s" target="_blank" rel="noopener noreferrer">{de ? "Faltanleitung im Tutorial ansehen" : "Watch the folding tutorial"} ↗</a></div>
+          <div className={styles.videoFrame}><video controls playsInline preload="metadata" poster="/giftbitcoin-generator/folded-preview.webp"><source src="/giftbitcoin-generator/folding-guide.mp4" type="video/mp4"/>{de ? "Dein Browser unterstützt dieses Video nicht." : "Your browser does not support this video."}</video><p>{de ? "Animation und Ausschnitt aus dem Tutorial" : "Animation and footage from the tutorial"}</p></div>
+        </section>
+        <section className={`${styles.section} ${styles.how}`}>
+          <h2>{de ? "So funktioniert der Gutschein" : "How the voucher works"}</h2>
+          <p>{de ? "Erstelle zuerst in der Blitz Wallet ein Bitcoin-Geschenk und kopiere den Geschenklink. Alternativ kannst du einen Cashu-Token in einer kompatiblen Wallet, zum Beispiel Cashu.me, erstellen. Wähle dann eine Vorlage und füge den Link oder Token in den Generator ein." : "First create a Bitcoin gift in Blitz Wallet and copy its gift link. Alternatively create a Cashu token in a compatible wallet such as Cashu.me. Then choose a template and paste the link or token into the generator."}</p>
+          <p>{de ? "Blitz-Geschenke werden mit Blitz eingelöst. Cashu-Tokens benötigen eine kompatible Cashu-Wallet und vertrauen auf die jeweilige Mint. Das Geschenk ist erst finanziert, wenn du es in deiner Wallet erstellt hast." : "Blitz gifts are claimed in Blitz. Cashu tokens need a compatible Cashu wallet and rely on their mint. The gift is funded only when you create it in your wallet."}</p>
+          <a className={styles.button} href={generator}>{de ? "Jetzt Gutschein gestalten" : "Design a voucher"}</a>
+        </section>
+      </div>
+    </main>
+  );
+}

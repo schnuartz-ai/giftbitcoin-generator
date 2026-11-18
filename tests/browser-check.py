@@ -14,7 +14,7 @@ with sync_playwright() as p:
   assert page.get_by_role('heading',name='Bitcoin verschenken').count()==1
   page.get_by_role('link',name='Gutschein gestalten',exact=True).first.click()
   page.wait_for_load_state('networkidle')
-  assert page.get_by_role('heading',name='Gutschein gestalten').count()==1
+  assert page.get_by_role('heading',name='Bitcoin-Gutschein schön gestalten').count()==1
   inp=page.get_by_placeholder('Link oder Cashu-Token einfügen')
   inp.fill(dummy)
   page.get_by_label('Betrag in Sats (optional)').fill('21000')
