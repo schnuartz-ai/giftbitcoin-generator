@@ -1,5 +1,5 @@
 diff --git a/src/components/Analytics.tsx b/src/components/Analytics.tsx
-index b7418c5..b47a868 100644
+index b7418c5..626a516 100644
 --- a/src/components/Analytics.tsx
 +++ b/src/components/Analytics.tsx
 @@ -63,7 +63,7 @@ export default function Analytics() {
@@ -7,7 +7,7 @@ index b7418c5..b47a868 100644
        <Script id="gtm-loader" strategy="afterInteractive">
          {`
 -          (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-+          (function(w,d,s,l,i){if (/^\/(?:de\/|en\/)?bitcoin-lightning-verschenken\/generator\/?$/.test(w.location.pathname)) return; w.__csGtmLoaded=true;w[l]=w[l]||[];w[l].push({'gtm.start':
++          (function(w,d,s,l,i){var path=w.location.pathname; if(path.endsWith("/")) path=path.slice(0,-1); if (["/bitcoin-lightning-verschenken/generator","/de/bitcoin-lightning-verschenken/generator","/en/bitcoin-lightning-verschenken/generator"].includes(path)) return; w.__csGtmLoaded=true;w[l]=w[l]||[];w[l].push({'gtm.start':
            new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
            j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
            'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
