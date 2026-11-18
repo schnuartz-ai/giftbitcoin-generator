@@ -13,6 +13,8 @@ const words = {
 const ASSET = "/giftbitcoin-generator/";
 export default function GiftGenerator({locale = "de"}: {locale?: Lang}) {
  const t = words[locale], [selected,setSelected] = useState("bitcoin"), [custom,setCustom] = useState<string | null>(null), [payload,setPayload] = useState(""), [amount,setAmount] = useState(""), [expiry,setExpiry] = useState(""), [x,setX] = useState(11.05), [y,setY] = useState(15.2), [size,setSize] = useState(13.5), [rotation,setRotation] = useState(45), [error,setError] = useState(""), [ready,setReady] = useState(false);
+ const [isolated,setIsolated]=useState(false);
+ useEffect(()=>{if((window as unknown as {__csGtmLoaded?:boolean}).__csGtmLoaded) window.location.reload(); else setIsolated(true);},[]);
  const [blitz,setBlitz]=useState<{amount?:number; expiry?:string; expired?:boolean}|null>(null);
  const canvas = useRef<HTMLCanvasElement>(null); const info = inspectGift(payload); const autoAmount = info.kind === "cashu" && info.unit === "sat" ? info.amount : info.kind === "blitz" ? blitz?.amount : undefined; const displayAmount = autoAmount !== undefined ? String(autoAmount) : amount;
  useEffect(() => {
@@ -42,10 +44,11 @@ export default function GiftGenerator({locale = "de"}: {locale?: Lang}) {
     if(!cancelled){setError("");setReady(true);}
    } catch { if(!cancelled)setError(t.error); }
   }; render(); return () => {cancelled=true;};
- }, [selected,custom,payload,x,y,size,rotation,displayAmount,expiry,locale,t,info.kind]);
+ }, [selected,custom,payload,x,y,size,rotation,displayAmount,expiry,locale,t,info.kind,isolated]);
  function selectTemplate(id:string) { setSelected(id);setX(11.05);setY(15.2);setSize(13.5);setRotation(45); }
  function upload(file?:File) { if(!file)return; if(!["image/png","image/jpeg","image/webp"].includes(file.type)||file.size>10*1024*1024){setError(t.invalid);return;}setCustom(URL.createObjectURL(file));setSelected("custom");setX(50);setY(50);setSize(25);setRotation(0);setError(""); }
  function download() { const target=canvas.current;if(!target||!payload.trim()||error||!ready)return; const a=document.createElement("a");a.download="bitcoin-gutschein.png";a.href=target.toDataURL("image/png");a.click(); }
+ if (!isolated) return null;
  return <section className={styles.root}><div className={styles.wrap}><h1>{t.title}</h1><p className={styles.lead}>{t.intro}</p><div className={styles.grid}><div className={styles.controls}>
   <fieldset><legend>{t.choose}</legend><div className={styles.templates}>{templates.map(item=><button type="button" key={item.id} aria-pressed={selected===item.id} onClick={()=>selectTemplate(item.id)}><img src={`${ASSET}${item.id}.png`} alt=""/><span>{item[locale]}</span></button>)}</div><label className={styles.upload}>{t.upload}<input type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>upload(e.target.files?.[0])}/></label><a className={styles.smallLink} href="https://www.canva.com/design/DAGZn0agqO8/N9-dbtrrgX41LK0LKUunSg/view?mode=preview" target="_blank" rel="noopener noreferrer">{t.open} ↗</a></fieldset>
   <label className={styles.field}><span>{t.link}</span><textarea value={payload} onChange={e=>{setPayload(e.target.value);setAmount("");setExpiry("");setBlitz(null);}} placeholder={t.placeholder} rows={3} spellCheck={false} autoComplete="off"/></label><p className={styles.note}>{t.private}</p>{payload.trim() && <p className={styles.status} role="status">{info.kind === "cashu" ? (info.unit === "sat" ? t.cashu : (locale === "de" ? "Cashu-Token erkannt, aber die Einheit ist nicht Sats. Bitte den Betrag nicht als Sats übernehmen." : "Cashu token detected, but its unit is not sats. Do not enter the amount as sats.")) : info.kind === "blitz" ? (blitz?.expired ? (locale === "de" ? "Dieses Blitz-Geschenk ist laut Blitz bereits abgelaufen." : "Blitz reports that this gift has expired.") : blitz?.expiry ? (locale === "de" ? "Geschenkdaten wurden von Blitz abgerufen. Bitte Betrag und Ablauf in der Wallet überprüfen." : "Gift details were retrieved from Blitz. Please verify the amount and expiry in the wallet.") : t.blitz) : t.unknown}</p>}
