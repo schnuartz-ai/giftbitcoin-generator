@@ -1,535 +1,261 @@
-"""Build and render the corrected, tutorial-matched Bitcoin voucher fold."""
+"""Create the fold guide from the user's four folding reference photos."""
 
-from pathlib import Path
-import math
-import os
+from __future__ import annotations
+
+import argparse
 import shutil
 import subprocess
 import tempfile
+from pathlib import Path
 
-import bpy
-from mathutils import Matrix, Vector
+from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE_ASSETS = ROOT / "public" / "giftbitcoin-generator"
-ASSETS = SITE_ASSETS if SITE_ASSETS.exists() else ROOT / "assets"
-ANIMATION_DIR = ROOT / "scripts" if SITE_ASSETS.exists() else ROOT / "animation"
-PREVIEW_DIR = ROOT / "qa" if SITE_ASSETS.exists() else ANIMATION_DIR / "previews"
-ART = ASSETS / "weihnachten.png"
-QR = ASSETS / "sample-qr.png"
-FINAL_FACE = ASSETS / "folded-card-face.png"
+SITE_MODE = (ROOT / "public" / "giftbitcoin-generator").is_dir()
+ASSETS = ROOT / "public" / "giftbitcoin-generator" if SITE_MODE else ROOT / "assets"
+REFERENCE = ROOT / "scripts" / "fold-reference" if SITE_MODE else ROOT / "animation" / "fold-reference"
+PREVIEWS = ROOT / "qa" if SITE_MODE else ROOT / "animation" / "previews"
 OUTPUT = ASSETS / "folding-guide.mp4"
-BLEND = ANIMATION_DIR / ("gift-voucher-fold.blend" if SITE_ASSETS.exists() else "gift-fold.blend")
+QR_IMAGE = ASSETS / "sample-qr.png"
 
-SHEET_W = 3.2
-SHEET_H = 2.272
-HALF_W = SHEET_W / 2
-HALF_H = SHEET_H / 2
-PAPER_Z = 0.045
-FPS = 24
-END_FRAME = 240
+WIDTH, HEIGHT, FPS = 1280, 720, 24
+BG = (247, 248, 246)
+INK = (23, 48, 62)
+MUTED = (91, 110, 118)
+ACCENT = (218, 89, 65)
+CARD = (255, 255, 255)
+
+STEPS = [
+    {
+        "image": "01-open.png",
+        "de": "Lege den ausgedruckten Bogen ganz geöffnet vor dich.",
+        "en": "Lay the printed sheet fully open in front of you.",
+        "photo": "Lege den Bogen aus",
+    },
+    {
+        "image": "02-half-fold.png",
+        "de": "Falte die untere Hälfte an der Mittellinie nach oben.",
+        "en": "Fold the lower half up along the center line.",
+        "photo": "Untere Hälfte nach oben",
+    },
+    {
+        "image": "03-triangle.png",
+        "de": "Falte die linke Dreieckslasche entlang der Diagonale nach rechts.",
+        "en": "Fold the left triangular flap to the right along the diagonal.",
+        "photo": "Linke Dreieckslasche einschlagen",
+    },
+    {
+        "image": "03-triangle.png",
+        "de": "Bestreiche die Rückseite der Lasche mit einem Klebestift.",
+        "en": "Apply glue stick to the back of the flap.",
+        "photo": "Rückseite der Lasche kleben",
+        "glue": True,
+    },
+    {
+        "image": "04-finished.png",
+        "de": "Falte den linken Teil hinter die Gutscheinseite. Tesa ist optional.",
+        "en": "Fold the left section behind the voucher face. Tape is optional.",
+        "photo": "Gutschein schließen",
+    },
+]
 
 
-def flat_material(name, color, roughness=0.72, metallic=0.0):
-    material = bpy.data.materials.new(name)
-    material.diffuse_color = (*color, 1)
-    material.use_nodes = True
-    principled = material.node_tree.nodes.get("Principled BSDF")
-    principled.inputs["Base Color"].default_value = (*color, 1)
-    principled.inputs["Roughness"].default_value = roughness
-    principled.inputs["Metallic"].default_value = metallic
-    return material
+def font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont:
+    candidates = [
+        Path("C:/Windows/Fonts/segoeuib.ttf" if bold else "C:/Windows/Fonts/segoeui.ttf"),
+        Path("C:/Windows/Fonts/arialbd.ttf" if bold else "C:/Windows/Fonts/arial.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    ]
+    for path in candidates:
+        if path.is_file():
+            return ImageFont.truetype(str(path), size)
+    return ImageFont.load_default()
 
 
-def image_material(name, image, back_image=None, roughness=0.68):
-    material = bpy.data.materials.new(name)
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    nodes.clear()
-    links = material.node_tree.links
-    output = nodes.new("ShaderNodeOutputMaterial")
-    front = nodes.new("ShaderNodeBsdfPrincipled")
-    back = nodes.new("ShaderNodeBsdfPrincipled")
-    front.inputs["Roughness"].default_value = roughness
-    back.inputs["Roughness"].default_value = roughness
-    front_tex = nodes.new("ShaderNodeTexImage")
-    front_tex.image = image
-    front_tex.interpolation = "Linear"
-    links.new(front_tex.outputs["Color"], front.inputs["Base Color"])
-    if back_image:
-        back_tex = nodes.new("ShaderNodeTexImage")
-        back_tex.image = back_image
-        back_tex.interpolation = "Linear"
-        links.new(back_tex.outputs["Color"], back.inputs["Base Color"])
+def crop_demo_qr(path: Path) -> Image.Image:
+    image = Image.open(path).convert("L")
+    mask = image.point(lambda value: 255 if value < 210 else 0)
+    bounds = mask.getbbox()
+    if bounds:
+        image = image.crop(bounds)
+    return image.convert("RGB")
+
+
+def paste_qr(image: Image.Image, box: tuple[int, int, int, int], qr: Image.Image, angle: int = 0, diamond: bool = False) -> None:
+    x0, y0, x1, y1 = box
+    draw = ImageDraw.Draw(image)
+    if diamond:
+        cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        draw.polygon(((cx, y0), (x1, cy), (cx, y1), (x0, cy)), fill=(255, 255, 255), outline=(236, 237, 234))
+        side = max(24, round(min(x1 - x0, y1 - y0) / 1.414) - 18)
     else:
-        back.inputs["Base Color"].default_value = (0.985, 0.974, 0.94, 1)
-    geometry = nodes.new("ShaderNodeNewGeometry")
-    mix = nodes.new("ShaderNodeMixShader")
-    links.new(geometry.outputs["Backfacing"], mix.inputs[0])
-    links.new(front.outputs["BSDF"], mix.inputs[1])
-    links.new(back.outputs["BSDF"], mix.inputs[2])
-    links.new(mix.outputs[0], output.inputs["Surface"])
-    return material
+        draw.rectangle(box, fill=(255, 255, 255), outline=(236, 237, 234), width=2)
+        side = max(24, min(x1 - x0, y1 - y0) - 12)
+    code = qr.resize((side, side), Image.Resampling.NEAREST)
+    if angle:
+        code = code.rotate(angle, resample=Image.Resampling.NEAREST, expand=True, fillcolor="white")
+    image.paste(code, (round((x0 + x1 - code.width) / 2), round((y0 + y1 - code.height) / 2)))
 
 
-def empty(name, location=(0, 0, 0), parent=None):
-    obj = bpy.data.objects.new(name, None)
-    bpy.context.collection.objects.link(obj)
-    obj.empty_display_type = "PLAIN_AXES"
-    obj.empty_display_size = 0.16
-    obj.location = location
-    if parent:
-        obj.parent = parent
-        obj.matrix_parent_inverse = Matrix.Identity(4)
-    return obj
+def make_safe_references(sources: list[Path]) -> None:
+    if not QR_IMAGE.is_file():
+        raise FileNotFoundError(f"Demo QR not found: {QR_IMAGE}")
+    qr = crop_demo_qr(QR_IMAGE)
+    REFERENCE.mkdir(parents=True, exist_ok=True)
+    patches = [
+        [((158, 140, 276, 258), 45, True), ((646, 197, 714, 288), 0, False)],
+        [((158, 139, 276, 257), 45, True), ((635, 195, 710, 280), 0, False)],
+        [((565, 210, 664, 295), 0, False)],
+        [((332, 116, 434, 220), 0, False)],
+    ]
+    for index, source in enumerate(sources):
+        image = Image.open(source).convert("RGB")
+        for box, angle, diamond in patches[index]:
+            paste_qr(image, box, qr, angle, diamond)
+        if index == 1 and image.width > 820:
+            image = image.crop((0, 0, 820, image.height))
+        output = REFERENCE / STEPS[index if index < 3 else 4]["image"]
+        # The triangle frame is also reused for the glue-stick close-up.
+        if index == 2:
+            output = REFERENCE / "03-triangle.png"
+        elif index == 3:
+            output = REFERENCE / "04-finished.png"
+        image.save(output, format="PNG", optimize=True)
+        print(f"Saved QR-sanitized reference: {output}")
 
 
-def make_quad(name, bounds, material, parent=None, uv_bounds=None, z=0):
-    x0, x1, y0, y1 = bounds
-    vertices = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]
-    mesh = bpy.data.meshes.new(f"{name} mesh")
-    mesh.from_pydata(vertices, [], [(0, 1, 2, 3)])
-    mesh.update()
-    uv_layer = mesh.uv_layers.new(name="Voucher artwork")
-    if uv_bounds:
-        u0, v0, u1, v1 = uv_bounds
-        coords = [(u0, v0), (u1, v0), (u1, v1), (u0, v1)]
+def draw_glue_diagram(canvas: Image.Image, bounds: tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = bounds
+    width, height = x1 - x0, y1 - y0
+    draw = ImageDraw.Draw(canvas)
+    shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    shadow_draw = ImageDraw.Draw(shadow)
+    shadow_draw.rounded_rectangle((x0 + 7, y0 + 8, x1 + 7, y1 + 8), radius=18, fill=(20, 33, 41, 34))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(8))
+    canvas.alpha_composite(shadow)
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle(bounds, radius=18, fill=CARD, outline=(222, 227, 224), width=2)
+    draw.text((x0 + 22, y0 + 18), "RÜCKSEITE DER LASCHE", font=font(16, True), fill=MUTED)
+
+    flap = [(x0 + 30, y0 + height - 32), (x1 - 28, y0 + height - 32), (x1 - 28, y0 + 72)]
+    draw.polygon(flap, fill=(250, 249, 244), outline=(191, 199, 196))
+    draw.line((x0 + 30, y0 + height - 32, x1 - 28, y0 + 72), fill=(188, 197, 194), width=3)
+
+    # A simple top-down glue stick and three strokes make the reverse-side action clear.
+    gx, gy = x0 + 92, y0 + 85
+    draw.rounded_rectangle((gx, gy, gx + 47, gy + 142), radius=13, fill=(242, 178, 38), outline=(208, 144, 20), width=2)
+    draw.rounded_rectangle((gx + 5, gy + 10, gx + 42, gy + 34), radius=6, fill=(254, 245, 214))
+    draw.rectangle((gx + 6, gy + 107, gx + 41, gy + 136), fill=(231, 226, 212))
+    draw.line((gx + 48, gy + 95, x1 - 63, y0 + 139), fill=ACCENT, width=6)
+    draw.line((gx + 48, gy + 110, x1 - 75, y0 + 164), fill=ACCENT, width=5)
+    draw.line((gx + 48, gy + 126, x1 - 91, y0 + 188), fill=ACCENT, width=4)
+    draw.text((gx - 4, gy + 151), "KLEBESTIFT", font=font(13, True), fill=MUTED)
+
+
+def rounded_photo(canvas: Image.Image, image_path: Path, bounds: tuple[int, int, int, int]) -> None:
+    x0, y0, x1, y1 = bounds
+    photo = Image.open(image_path).convert("RGB")
+    photo.thumbnail((x1 - x0, y1 - y0), Image.Resampling.LANCZOS)
+    px = x0 + (x1 - x0 - photo.width) // 2
+    py = y0 + (y1 - y0 - photo.height) // 2
+    mask = Image.new("L", photo.size, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, photo.width - 1, photo.height - 1), radius=8, fill=255)
+    canvas.paste(photo, (px, py), mask)
+
+
+def make_slide(step: dict, number: int, output: Path) -> None:
+    canvas = Image.new("RGBA", (WIDTH, HEIGHT), (*BG, 255))
+    draw = ImageDraw.Draw(canvas)
+    draw.text((58, 22), "BITCOIN VERSCHENKEN", font=font(15, True), fill=ACCENT)
+    draw.text((58, 44), "So faltest du den Gutschein", font=font(28, True), fill=INK)
+    draw.text((1118, 44), f"{number:02d} / {len(STEPS):02d}", font=font(18, True), fill=MUTED)
+    draw.rounded_rectangle((58, 82, 1222, 84), radius=1, fill=(224, 229, 226))
+
+    panel = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+    panel_draw = ImageDraw.Draw(panel)
+    panel_draw.rounded_rectangle((48, 100, 1232, 585), radius=20, fill=(255, 255, 255, 110))
+    panel = panel.filter(ImageFilter.GaussianBlur(1.5))
+    canvas.alpha_composite(panel)
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle((48, 98, 1232, 584), radius=20, fill=CARD, outline=(226, 231, 228), width=2)
+
+    image_path = REFERENCE / step["image"]
+    if not image_path.is_file():
+        raise FileNotFoundError(f"Missing sanitized reference: {image_path}. Run --sanitize with the four screenshots first.")
+    if step.get("glue"):
+        rounded_photo(canvas, image_path, (64, 117, 806, 562))
+        draw_glue_diagram(canvas, (832, 160, 1207, 520))
     else:
-        coords = [(0, 0), (1, 0), (1, 1), (0, 1)]
-    for loop in mesh.loops:
-        uv_layer.data[loop.index].uv = coords[loop.vertex_index]
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(obj)
-    obj.data.materials.append(material)
-    if parent:
-        obj.parent = parent
-        obj.matrix_parent_inverse = Matrix.Identity(4)
-    solid = obj.modifiers.new("Paper edge", "SOLIDIFY")
-    solid.thickness = 0.008
-    solid.offset = 0
-    bevel = obj.modifiers.new("Soft paper edge", "BEVEL")
-    bevel.width = 0.006
-    bevel.segments = 2
-    return obj
+        rounded_photo(canvas, image_path, (72, 111, 1208, 570))
+
+    draw = ImageDraw.Draw(canvas)
+    draw.rounded_rectangle((58, 606, 105, 653), radius=15, fill=INK)
+    draw.text((70, 613), str(number), font=font(23, True), fill=(255, 255, 255))
+    draw.text((123, 606), step["de"], font=font(23, True), fill=INK)
+    draw.text((123, 641), step["en"], font=font(17), fill=MUTED)
+    draw.rounded_rectangle((1082, 612, 1220, 645), radius=15, fill=(250, 236, 229))
+    draw.text((1094, 619), "DEMO-QR · NUR BEISPIEL", font=font(11, True), fill=ACCENT)
+
+    progress_y = 691
+    draw.rounded_rectangle((58, progress_y, 1222, progress_y + 5), radius=2, fill=(220, 226, 223))
+    segment_width = 1164 / len(STEPS)
+    draw.rounded_rectangle((58, progress_y, 58 + segment_width * number, progress_y + 5), radius=2, fill=ACCENT)
+    canvas.convert("RGB").save(output, format="PNG", optimize=True)
 
 
-def make_triangle(name, points, material, hinge, z=0.018):
-    pivot = Vector(points[0])
-    verts = [(point[0] - pivot.x, point[1] - pivot.y, z) for point in points]
-    mesh = bpy.data.meshes.new(f"{name} mesh")
-    mesh.from_pydata(verts, [], [(0, 1, 2)])
-    mesh.update()
-    uv = mesh.uv_layers.new(name="Folded print")
-    for loop in mesh.loops:
-        vx, vy = points[loop.vertex_index]
-        uv.data[loop.index].uv = ((vx + HALF_W) / SHEET_W, (vy + HALF_H) / SHEET_H)
-    obj = bpy.data.objects.new(name, mesh)
-    bpy.context.collection.objects.link(obj)
-    obj.data.materials.append(material)
-    obj.parent = hinge
-    obj.matrix_parent_inverse = Matrix.Identity(4)
-    obj.location = (0, 0, 0)
-    solid = obj.modifiers.new("Folded corner thickness", "SOLIDIFY")
-    solid.thickness = 0.01
-    return obj
-
-
-def make_qr_sticker(image, material, parent):
-    cx, cy, size = -1.245, 0.798, 0.48
-    corners = []
-    for dx, dy in [(-size / 2, -size / 2), (size / 2, -size / 2), (size / 2, size / 2), (-size / 2, size / 2)]:
-        angle = math.pi / 4
-        corners.append((cx + dx * math.cos(angle) - dy * math.sin(angle), cy + dx * math.sin(angle) + dy * math.cos(angle), 0))
-    mesh = bpy.data.meshes.new("Sample QR sticker mesh")
-    mesh.from_pydata(corners, [], [(0, 1, 2, 3)])
-    mesh.update()
-    layer = mesh.uv_layers.new(name="QR code")
-    for loop in mesh.loops:
-        layer.data[loop.index].uv = [(0, 0), (1, 0), (1, 1), (0, 1)][loop.vertex_index]
-    sticker = bpy.data.objects.new("Printed sample QR code", mesh)
-    bpy.context.collection.objects.link(sticker)
-    sticker.data.materials.append(material)
-    sticker.parent = parent
-    sticker.matrix_parent_inverse = Matrix.Identity(4)
-    return sticker
-
-
-def key_rotation(obj, frame, axis, angle):
-    obj.rotation_euler[axis] = angle
-    obj.keyframe_insert(data_path="rotation_euler", frame=frame)
-
-
-def key_scale(obj, frame, scale):
-    obj.scale = scale
-    obj.keyframe_insert(data_path="scale", frame=frame)
-
-
-def animate_mesh_fold(obj, frame_start, frame_end, axis):
-    axis = Vector(axis).normalized()
-    obj.rotation_mode = "AXIS_ANGLE"
-    obj.rotation_axis_angle = (0, axis.x, axis.y, axis.z)
-    obj.keyframe_insert(data_path="rotation_axis_angle", frame=frame_start)
-    obj.rotation_axis_angle = (math.pi, axis.x, axis.y, axis.z)
-    obj.keyframe_insert(data_path="rotation_axis_angle", frame=frame_end)
-
-
-def aim_at(obj, point):
-    obj.rotation_euler = (Vector(point) - obj.location).to_track_quat("-Z", "Y").to_euler()
-
-
-def make_glue_stick(yellow, white, orange):
-    root = empty("Yellow glue stick", (2.6, 0.6, 0.23))
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.085, depth=0.59, location=(0, 0, 0))
-    body = bpy.context.object
-    body.name = "Glue stick yellow barrel"
-    body.data.materials.append(yellow)
-    body.parent = root
-    body.matrix_parent_inverse = Matrix.Identity(4)
-    body.location = (0, 0, 0)
-    body.rotation_euler = (0, math.pi / 2, 0)
-    bevel = body.modifiers.new("Rounded glue stick ends", "BEVEL")
-    bevel.width = 0.035
-    bevel.segments = 4
-
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.088, depth=0.11, location=(0, 0, 0))
-    cap = bpy.context.object
-    cap.name = "Glue stick white cap"
-    cap.data.materials.append(white)
-    cap.parent = root
-    cap.matrix_parent_inverse = Matrix.Identity(4)
-    cap.location = (-0.32, 0, 0)
-    cap.rotation_euler = (0, math.pi / 2, 0)
-    bevel = cap.modifiers.new("Cap edge", "BEVEL")
-    bevel.width = 0.025
-    bevel.segments = 3
-
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.068, depth=0.08, location=(0, 0, 0))
-    tip = bpy.context.object
-    tip.name = "Glue stick applicator"
-    tip.data.materials.append(white)
-    tip.parent = root
-    tip.matrix_parent_inverse = Matrix.Identity(4)
-    tip.location = (0.31, 0, -0.005)
-    tip.rotation_euler = (0, math.pi / 2, 0)
-    band = flat_material("Glue stick orange label", (0.95, 0.42, 0.04), 0.45)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=48, radius=0.087, depth=0.1, location=(0, 0, 0))
-    label = bpy.context.object
-    label.name = "Glue stick label band"
-    label.data.materials.append(band)
-    label.parent = root
-    label.matrix_parent_inverse = Matrix.Identity(4)
-    label.location = (-0.14, 0, 0)
-    label.rotation_euler = (0, math.pi / 2, 0)
-
-    root.rotation_euler.z = 0.12
-    for frame, location in [
-        (1, (2.6, 0.6, 0.23)),
-        (63, (2.6, 0.6, 0.23)),
-        (70, (0.52, 0.18, 0.205)),
-        (82, (1.28, 0.18, 0.205)),
-        (88, (1.24, -0.48, 0.205)),
-        (100, (0.48, -0.48, 0.205)),
-        (107, (2.5, 0.6, 0.23)),
-        (END_FRAME, (2.5, 0.6, 0.23)),
-    ]:
-        root.location = location
-        root.keyframe_insert(data_path="location", frame=frame)
-    return root
-
-
-def make_tape(roll_mat, strip_mat):
-    root = empty("Optional transparent tape roll", (2.35, -0.48, 0.18))
-    bpy.ops.mesh.primitive_torus_add(major_radius=0.2, minor_radius=0.055, major_segments=48, minor_segments=16, location=(0, 0, 0))
-    roll = bpy.context.object
-    roll.name = "Clear tape roll"
-    roll.data.materials.append(roll_mat)
-    roll.parent = root
-    roll.matrix_parent_inverse = Matrix.Identity(4)
-    roll.location = (0, 0, 0)
-
-    tape = make_quad("Optional clear tape strip", (-0.11, 0.58, -0.065, 0.065), strip_mat, root, z=0.025)
-    tape.location = (0.18, 0, 0.045)
-    for frame, location in [(1, (2.35, -0.48, 0.18)), (179, (2.35, -0.48, 0.18)), (189, (1.1, -0.05, 0.2)), (206, (1.1, -0.05, 0.2)), (END_FRAME, (2.35, -0.48, 0.18))]:
-        root.location = location
-        root.keyframe_insert(data_path="location", frame=frame)
-    root.rotation_euler.z = 0
-    root.keyframe_insert(data_path="rotation_euler", frame=1)
-    root.rotation_euler.z = math.pi * 2
-    root.keyframe_insert(data_path="rotation_euler", frame=189)
-    root.rotation_euler.z = math.pi * 2
-    root.keyframe_insert(data_path="rotation_euler", frame=206)
-    return root, tape
-
-
-def create_wood_material():
-    material = bpy.data.materials.new("Warm oak tabletop")
-    material.use_nodes = True
-    nodes = material.node_tree.nodes
-    links = material.node_tree.links
-    bsdf = nodes.get("Principled BSDF")
-    bsdf.inputs["Roughness"].default_value = 0.74
-    texcoord = nodes.new("ShaderNodeTexCoord")
-    mapping = nodes.new("ShaderNodeVectorMath")
-    mapping.operation = "MULTIPLY"
-    mapping.inputs[1].default_value = (1.5, 48.0, 1.0)
-    links.new(texcoord.outputs["Generated"], mapping.inputs[0])
-    wave = nodes.new("ShaderNodeTexWave")
-    wave.wave_type = "BANDS"
-    wave.bands_direction = "X"
-    wave.inputs["Scale"].default_value = 3.2
-    wave.inputs["Distortion"].default_value = 0.55
-    wave.inputs["Detail"].default_value = 1.4
-    links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
-    ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.color_ramp.elements[0].position = 0.18
-    ramp.color_ramp.elements[0].color = (0.34, 0.19, 0.095, 1)
-    ramp.color_ramp.elements[1].position = 0.82
-    ramp.color_ramp.elements[1].color = (0.55, 0.36, 0.21, 1)
-    links.new(wave.outputs["Color"], ramp.inputs[0])
-    links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
-    noise = nodes.new("ShaderNodeTexNoise")
-    noise.inputs["Scale"].default_value = 130
-    noise.inputs["Detail"].default_value = 2
-    links.new(texcoord.outputs["Generated"], noise.inputs["Vector"])
-    bump = nodes.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.025
-    bump.inputs["Distance"].default_value = 0.008
-    links.new(noise.outputs["Fac"], bump.inputs["Height"])
-    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
-    return material
-
-
-def main():
-    bpy.ops.object.select_all(action="SELECT")
-    bpy.ops.object.delete(use_global=False)
-
-    scene = bpy.context.scene
-    scene.render.engine = "BLENDER_EEVEE"
-    scene.eevee.taa_render_samples = 32
-    scene.render.resolution_x = 1280
-    scene.render.resolution_y = 720
-    scene.render.resolution_percentage = 75
-    scene.render.fps = FPS
-    scene.frame_start = 1
-    scene.frame_end = END_FRAME
-    scene.render.image_settings.color_mode = "RGB"
-    scene.render.image_settings.file_format = "PNG"
-    scene.render.film_transparent = False
-    scene.render.filepath = "//gift-fold-"
-    scene.view_settings.view_transform = "AgX"
-
-    artwork = bpy.data.images.load(str(ART), check_existing=True)
-    sample_qr = bpy.data.images.load(str(QR), check_existing=True)
-    final_face = bpy.data.images.load(str(FINAL_FACE), check_existing=True)
-    for image in (artwork, sample_qr, final_face):
-        image.pack()
-    paper = image_material("Christmas voucher print with plain paper reverse", artwork)
-    qr = image_material("Scannable sample QR on both sides of the QR flap", sample_qr, sample_qr, 0.54)
-    final_mat = image_material("Finished voucher from the reference photo", final_face, None, 0.78)
-    plain_paper = flat_material("Unprinted paper reverse", (0.985, 0.972, 0.93), 0.77)
-    navy = flat_material("Deep ClavaStack blue fold", (0.08, 0.19, 0.34), 0.74)
-    glue_yellow = flat_material("Glue stick yellow", (1.0, 0.64, 0.02), 0.38)
-    glue_white = flat_material("Glue stick white plastic", (0.95, 0.92, 0.82), 0.34)
-    tape_roll_mat = flat_material("Transparent tape roll edge", (0.76, 0.84, 0.86), 0.2, 0.05)
-    tape_strip_mat = flat_material("Thin clear tape strip", (0.82, 0.91, 0.91), 0.22)
-    try:
-        tape_strip_mat.surface_render_method = "DITHERED"
-        tape_strip_mat.node_tree.nodes.get("Principled BSDF").inputs["Alpha"].default_value = 0.44
-        tape_roll_mat.node_tree.nodes.get("Principled BSDF").inputs["Alpha"].default_value = 0.76
-        tape_roll_mat.surface_render_method = "DITHERED"
-    except (AttributeError, KeyError):
-        pass
-
-    # First crease runs vertically through the exact middle: the left half
-    # folds over the right half. Its blank reverse is the surface for glue.
-    root = empty("Voucher sheet", (0, 0, PAPER_Z))
-    center_fold = empty("Fold 1 - vertical lengthwise center", (0, 0, 0), root)
-    qr_end = empty("Fold 3 - QR end folds downward", (0, 0, 0), center_fold)
-    right_panel = make_quad("Unfolded right half", (0, HALF_W, -HALF_H, HALF_H), paper, root,
-                            (0.5, 0, 1, 1), z=0)
-    make_quad("Lower left half", (-HALF_W, 0, -HALF_H, 0), paper, center_fold,
-              (0, 0, 0.5, 0.5), z=0)
-    make_quad("QR end left half", (-HALF_W, 0, 0, HALF_H), paper, qr_end,
-              (0, 0.5, 0.5, 1), z=0)
-    back_bottom = make_quad("White reverse - lower panel", (-HALF_W, 0, -HALF_H, 0), plain_paper, center_fold, z=0.015)
-    back_top = make_quad("White reverse - QR end", (-HALF_W, 0, 0, HALF_H), plain_paper, qr_end, z=0.015)
-    qr_sticker = make_qr_sticker(sample_qr, qr, qr_end)
-    back_bottom.location.z = -0.03
-    back_top.location.z = -0.03
-    for frame, local_z in [(1, 0.004), (23, 0.004), (57, -0.055), (112, -0.055), (143, 0.055), (END_FRAME, 0.055)]:
-        qr_sticker.location.z = local_z
-        qr_sticker.keyframe_insert(data_path="location", frame=frame)
-    for frame, local_z in [(1, -0.03), (54, -0.03), (112, -0.03), (143, 0.03), (END_FRAME, 0.03)]:
-        back_top.location.z = local_z
-        back_top.keyframe_insert(data_path="location", frame=frame)
-    for back_panel in (back_bottom, back_top):
-        key_scale(back_panel, 1, (0.001, 0.001, 0.001))
-        key_scale(back_panel, 54, (0.001, 0.001, 0.001))
-        key_scale(back_panel, 61, (1, 1, 1))
-        key_scale(back_panel, 209, (1, 1, 1))
-
-    for frame, angle in [(1, 0), (23, 0), (57, math.pi), (115, math.pi), (END_FRAME, math.pi)]:
-        key_rotation(center_fold, frame, 1, angle)
-    for frame, local_z in [(1, 0), (54, 0), (60, 0.024), (END_FRAME, 0.024)]:
-        center_fold.location.z = local_z
-        center_fold.keyframe_insert(data_path="location", frame=frame)
-    for frame, local_z in [(1, 0), (58, 0), (64, -0.022), (END_FRAME, -0.022)]:
-        qr_end.location.z = local_z
-        qr_end.keyframe_insert(data_path="location", frame=frame)
-    for frame, angle in [(1, 0), (112, 0), (143, math.pi), (END_FRAME, math.pi)]:
-        key_rotation(qr_end, frame, 0, angle)
-
-    # QR corner: fold the printed corner down along the template's diagonal.
-    corner_pivot = (-1.28, 0.38, 0)
-    qr_corner = empty("Fold 4 - QR corner folds down", corner_pivot, qr_end)
-    qr_corner_points = [(-1.28, 0.38), (-0.48, 1.10), (-1.28, 1.10)]
-    qr_corner_flap = make_triangle("QR corner flap", qr_corner_points, paper, qr_corner, z=0.026)
-    animate_mesh_fold(qr_corner, 144, 165, (0.80, 0.72, 0))
-    qr_corner.keyframe_insert(data_path="rotation_axis_angle", frame=215)
-    qr_corner_flap.hide_render = True
-    qr_corner_flap.keyframe_insert(data_path="hide_render", frame=1)
-    qr_corner_flap.keyframe_insert(data_path="hide_render", frame=143)
-    qr_corner_flap.hide_render = False
-    qr_corner_flap.keyframe_insert(data_path="hide_render", frame=144)
-    qr_corner_flap.keyframe_insert(data_path="hide_render", frame=215)
-
-    # The center triangle is folded toward the right and pressed into place.
-    middle_pivot = (-0.52, 0.08, 0)
-    middle_corner = empty("Fold 5 - middle corner folds to the right", middle_pivot, qr_end)
-    middle_points = [(-0.52, 0.08), (-0.52, 0.62), (0.14, 0.35)]
-    middle_flap = make_triangle("Middle corner flap", middle_points, navy, middle_corner, z=-0.05)
-    animate_mesh_fold(middle_corner, 166, 186, (0, 1, 0))
-    middle_corner.keyframe_insert(data_path="rotation_axis_angle", frame=215)
-    middle_flap.hide_render = True
-    middle_flap.keyframe_insert(data_path="hide_render", frame=1)
-    middle_flap.keyframe_insert(data_path="hide_render", frame=165)
-    middle_flap.hide_render = False
-    middle_flap.keyframe_insert(data_path="hide_render", frame=166)
-    middle_flap.keyframe_insert(data_path="hide_render", frame=215)
-
-    # A glue stick visibly sweeps across the blank reverse before the QR end folds.
-    glue_root = make_glue_stick(glue_yellow, glue_white, navy)
-
-    # The optional transparent tape is applied across the closed center seam.
-    tape_root, tape_strip = make_tape(tape_roll_mat, tape_strip_mat)
-    key_scale(tape_strip, 1, (0.001, 1, 1))
-    key_scale(tape_strip, 188, (0.001, 1, 1))
-    key_scale(tape_strip, 197, (1, 1, 1))
-    key_scale(tape_strip, 207, (1, 1, 1))
-    key_scale(tape_strip, 208, (0.001, 1, 1))
-
-    # Match the requested final appearance to the real folded voucher photo.
-    card_width, card_height = 1.6, 0.91
-    final_card = make_quad("Finished folded voucher photo", (-card_width / 2, card_width / 2, -card_height / 2, card_height / 2), final_mat, root, z=0.085)
-    final_card.location = (HALF_W / 2, -HALF_H / 2, 0.085)
-    final_card.hide_render = True
-    final_card.keyframe_insert(data_path="hide_render", frame=1)
-    final_card.keyframe_insert(data_path="hide_render", frame=200)
-    final_card.hide_render = False
-    final_card.keyframe_insert(data_path="hide_render", frame=207)
-    for frame in (1, 198):
-        key_scale(final_card, frame, (0.001, 0.001, 0.001))
-    for frame in (210, END_FRAME):
-        key_scale(final_card, frame, (1, 1, 1))
-
-    right_panel.hide_render = False
-    right_panel.keyframe_insert(data_path="hide_render", frame=1)
-    right_panel.keyframe_insert(data_path="hide_render", frame=59)
-    right_panel.hide_render = True
-    right_panel.keyframe_insert(data_path="hide_render", frame=60)
-    for back_panel in (back_bottom, back_top):
-        back_panel.keyframe_insert(data_path="hide_render", frame=1)
-        back_panel.keyframe_insert(data_path="hide_render", frame=209)
-        back_panel.hide_render = True
-        back_panel.keyframe_insert(data_path="hide_render", frame=210)
-    for obj in (center_fold, glue_root, tape_root):
-        obj.scale = (1, 1, 1)
-        obj.keyframe_insert(data_path="scale", frame=1)
-        obj.keyframe_insert(data_path="scale", frame=209)
-        obj.scale = (0.001, 0.001, 0.001)
-        obj.keyframe_insert(data_path="scale", frame=210)
-
-    bpy.ops.mesh.primitive_plane_add(size=200, location=(0, 0, -0.09))
-    table = bpy.context.object
-    table.name = "Warm wooden tabletop"
-    table.data.materials.append(create_wood_material())
-
-    bpy.ops.object.camera_add(location=(0.0, -1.68, 7.4))
-    camera = bpy.context.object
-    camera.name = "Top-down folding tutorial camera"
-    camera.data.type = "ORTHO"
-    camera.data.ortho_scale = 4.45
-    camera.rotation_euler = (0, 0, 0)
-    camera.location = (0, 0, 7.4)
-    camera.keyframe_insert(data_path="location", frame=1)
-    camera.keyframe_insert(data_path="location", frame=23)
-    camera.location = (HALF_W / 2, 0, 7.4)
-    camera.keyframe_insert(data_path="location", frame=60)
-    camera.keyframe_insert(data_path="location", frame=115)
-    camera.location = (HALF_W / 2, -HALF_H / 2, 7.4)
-    camera.keyframe_insert(data_path="location", frame=150)
-    camera.keyframe_insert(data_path="location", frame=198)
-    camera.keyframe_insert(data_path="location", frame=216)
-    camera.keyframe_insert(data_path="location", frame=END_FRAME)
-    camera.data.keyframe_insert(data_path="ortho_scale", frame=1)
-    camera.data.ortho_scale = 3.4
-    camera.data.keyframe_insert(data_path="ortho_scale", frame=216)
-    camera.data.keyframe_insert(data_path="ortho_scale", frame=END_FRAME)
-    scene.camera = camera
-
-    bpy.ops.object.light_add(type="AREA", location=(-2.8, -2.3, 5.5))
-    key = bpy.context.object
-    key.name = "Soft warm key light"
-    key.data.energy = 680
-    key.data.shape = "DISK"
-    key.data.size = 4.8
-    aim_at(key, (0, 0, 0))
-    bpy.ops.object.light_add(type="AREA", location=(2.5, 2.4, 4.2))
-    fill = bpy.context.object
-    fill.name = "Soft daylight fill"
-    fill.data.energy = 340
-    fill.data.size = 3.7
-    fill.data.color = (1.0, 0.78, 0.53)
-    aim_at(fill, (0, 0, 0))
-
-    world = bpy.data.worlds.new("Warm studio world")
-    scene.world = world
-    world.use_nodes = True
-    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.31, 0.24, 0.17, 1)
-    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.28
-
-    scene.render.filepath = "//gift-fold-"
-    bpy.context.view_layer.objects.active = None
-    scene.frame_set(1)
-    bpy.ops.wm.save_as_mainfile(filepath=str(BLEND))
-
-    preview_frames = [12, 42, 81, 135, 157, 178, 196, 228]
-    if os.environ.get("FOLD_PREVIEW_ONLY") == "1":
-        PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
-        for frame in preview_frames:
-            scene.frame_set(frame)
-            scene.render.filepath = str(PREVIEW_DIR / f"fold-preview-{frame:03d}.png")
-            bpy.ops.render.render(write_still=True)
-        print("Rendered fold sequence review frames")
-        return
-
+def render() -> None:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
-        raise RuntimeError("ffmpeg is required to encode the Blender render as MP4")
-    frame_dir = Path(tempfile.mkdtemp(prefix="clavastack-gift-fold-"))
-    try:
-        scene.render.filepath = str(frame_dir / "fold-")
-        bpy.ops.render.render(animation=True)
-        subprocess.run(
-            [ffmpeg, "-y", "-framerate", str(FPS), "-i", str(frame_dir / "fold-%04d.png"),
-             "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
-             "-movflags", "+faststart", str(OUTPUT)],
-            check=True,
-        )
-    finally:
-        shutil.rmtree(frame_dir, ignore_errors=True)
-    print(f"Rendered corrected folding animation: {OUTPUT}")
+        raise RuntimeError("FFmpeg is required to encode the fold guide as MP4.")
+    PREVIEWS.mkdir(parents=True, exist_ok=True)
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    durations = [3.0, 3.2, 3.2, 3.4, 4.0]
+    with tempfile.TemporaryDirectory(prefix="gift-fold-guide-") as temp_name:
+        temp = Path(temp_name)
+        slides = []
+        for index, step in enumerate(STEPS, start=1):
+            slide = temp / f"slide-{index:02d}.png"
+            make_slide(step, index, slide)
+            slides.append(slide)
+            shutil.copy2(slide, PREVIEWS / f"fold-step-{index:02d}.png")
+
+        command = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+        for slide, duration in zip(slides, durations):
+            command.extend(["-loop", "1", "-t", str(duration), "-i", str(slide)])
+
+        filters = []
+        for index in range(len(STEPS)):
+            filters.append(
+                f"[{index}:v]zoompan=z='min(zoom+0.00025,1.025)':"
+                "x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:"
+                f"s={WIDTH}x{HEIGHT}:fps={FPS},setsar=1,settb=1/{FPS},setpts=N,format=yuv420p[v{index}]"
+            )
+        previous = "v0"
+        fade = 0.32
+        for index in range(1, len(STEPS)):
+            label = f"mix{index}"
+            offset = sum(durations[:index]) - index * fade
+            filters.append(f"[{previous}][v{index}]xfade=transition=fade:duration={fade}:offset={offset:.3f}[{label}]")
+            previous = label
+
+        command.extend([
+            "-filter_complex", ";".join(filters), "-map", f"[{previous}]", "-an",
+            "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", str(OUTPUT),
+        ])
+        subprocess.run(command, check=True)
+    print(f"Rendered fold guide: {OUTPUT}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sanitize", nargs=4, type=Path, metavar=("OPEN", "HALF", "TRIANGLE", "FINISHED"), help="copy the four supplied screenshots into the project and replace visible QR codes with the safe demo QR")
+    args = parser.parse_args()
+    if args.sanitize:
+        make_safe_references(args.sanitize)
+        return
+    render()
 
 
 if __name__ == "__main__":
