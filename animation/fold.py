@@ -16,8 +16,11 @@ SITE = (ROOT / 'public' / 'giftbitcoin-generator').exists()
 ASSETS = ROOT / 'public' / 'giftbitcoin-generator' if SITE else ROOT / 'assets'
 ANIMATION = ROOT / 'scripts' if SITE else ROOT / 'animation'
 QA = ROOT / 'qa' if SITE else ANIMATION / 'previews'
-OUT = ASSETS / 'folding-guide.mp4'
-BLEND = ANIMATION / ('gift-voucher-fold.blend' if SITE else 'gift-fold.blend')
+DESIGN = os.environ.get('GIFT_DESIGN', 'christmas')
+if DESIGN not in ('christmas', 'bitcoin'):
+    raise ValueError('GIFT_DESIGN must be christmas or bitcoin')
+OUT = ASSETS / ('folding-guide.mp4' if DESIGN == 'christmas' else 'folding-guide-bitcoin.mp4')
+BLEND = ANIMATION / (('gift-voucher-fold.blend' if SITE else 'gift-fold.blend') if DESIGN == 'christmas' else 'gift-bitcoin-fold.blend')
 W, H = 3.2, 2.272
 L, R, B, T = -W/2, W/2, -H/2, H/2
 X = L + H/2
@@ -29,13 +32,13 @@ def mat(name, color, roughness=.75):
     return m
 
 def texture_with_qr():
-    art = Image.open(ASSETS / 'weihnachten.png').convert('RGB')
+    art = Image.open(ASSETS / ('weihnachten.png' if DESIGN == 'christmas' else 'bitcoin.png')).convert('RGB')
     qr = Image.open(ASSETS / 'sample-qr.png').convert('L')
     bbox = qr.point(lambda n: 255 if n < 210 else 0).getbbox()
     qr = qr.crop(bbox).resize((235, 235), Image.Resampling.NEAREST).convert('RGBA')
     qr = qr.rotate(45, resample=Image.Resampling.NEAREST, expand=True)
     art.paste(qr, (221-qr.width//2, 216-qr.height//2), qr)
-    target = ANIMATION / 'voucher-demo-texture.png'; art.save(target)
+    target = ANIMATION / f'voucher-demo-{DESIGN}.png'; art.save(target)
     return target
 
 def paper_material(image):
