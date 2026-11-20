@@ -9,6 +9,7 @@ New-Item -ItemType Directory -Force -Path $target,$generator,$api,$assets | Out-
 Copy-Item -LiteralPath (Join-Path $root "src/GiftGenerator.tsx"),(Join-Path $root "src/gift-data.ts"),(Join-Path $root "src/gift.module.css") -Destination $target
 Copy-Item -LiteralPath (Join-Path $root "website/Landing.tsx"),(Join-Path $root "website/landing.module.css") -Destination $target
 Copy-Item -LiteralPath (Join-Path $root "website/season.ts") -Destination $target
+Copy-Item -LiteralPath (Join-Path $root "website/GeneratorFoldingGuide.tsx") -Destination $target
 Copy-Item -LiteralPath (Join-Path $root "website/landing-page.tsx") -Destination (Join-Path $target "page.tsx")
 Copy-Item -LiteralPath (Join-Path $root "website/generator-page.tsx") -Destination (Join-Path $generator "page.tsx")
 Copy-Item -LiteralPath (Join-Path $root "website/api-route.ts") -Destination (Join-Path $api "route.ts")
