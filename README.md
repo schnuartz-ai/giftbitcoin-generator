@@ -6,6 +6,7 @@ Ein zweisprachiger Gutschein-Generator für ClavaStack. Wähle eine Druckvorlage
 
 - `src/`: Generator und lokale Cashu-Formaterkennung.
 - `assets/`: die drei in der [Videobeschreibung](https://www.youtube.com/watch?v=DvxvrxqyjB4) verlinkten Originalvorlagen.
+- `assets/en/`: englische Canva-Exporte der drei Vorlagen mit denselben Dateinamen; `sync-site.ps1` kopiert sie in den englischen Asset-Unterordner der Website.
 - `website/`: Landingpage und Next.js-Routen inklusive Blitz-Metadaten-Proxy.
 - `tests/`: Format- und Browserprüfungen mit synthetischen Daten.
 - `animation/`: Blender-Szenen und Render-Skripte für die Faltanleitung und die transparenten Vorschaubilder. Der Bogen wird gewendet, auf der weißen Rückseite mit dem Klebestift bestrichen, längs halbiert und an der linken Diagonale und der senkrechten Kante gefaltet. Der sichtbare QR-Code ist ein Demo-Code. `fold.py` und `render-still.py` verwenden Blender-Python (`bpy`) und Pillow, für das Video auch FFmpeg. Mit `GIFT_DESIGN=bitcoin` entsteht die Bitcoin-Version; sonst die Weihnachtsversion. Die Website zeigt vom 1. November bis einschließlich 26. Dezember nach Berliner Zeit das Weihnachtsmotiv, ansonsten das Bitcoin-Motiv.
@@ -35,4 +36,4 @@ Blitz-Geschenke werden mit Blitz eingelöst, Cashu-Tokens mit einer Cashu-kompat
 - [Blitz Gifts](https://blitzwalletapp.com/pages/gifts/)
 - [Blitz-Website: Gift-Metadaten](https://github.com/BlitzWallet/blitz-website/blob/main/netlify/handle-gift.js)
 
-Die Videobeschreibung und die verknüpfte Canva-Datei enthalten drei Originalvorlagen: Bitcoin, Geburtstag und Weihnachten. Der Generator bietet diese drei Vorlagen sowie einen eigenen Bild-Upload an.
+Die Videobeschreibung und die verknüpfte Canva-Datei enthalten drei Originalvorlagen: Bitcoin, Geburtstag und Weihnachten. Die englischen Vorlagen liegen als separate Canva-Kopie vor. Der Generator bietet in beiden Sprachen diese drei Vorlagen sowie einen eigenen Bild-Upload an.
