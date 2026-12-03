@@ -7,6 +7,12 @@
  *   and on the response returned by `intlMiddleware(request)` for
  *   `/de/bitcoin-lightning-verschenken/generator`.
  * - Do not apply these headers to the landing pages, only to the generator.
+ * - OpenNext merges next.config `headers()` with middleware headers by
+ *   concatenation, which would produce invalid duplicates (e.g.
+ *   `X-Frame-Options: DENY, SAMEORIGIN`). Keep `X-Frame-Options`,
+ *   `Referrer-Policy` and `Permissions-Policy` out of the global
+ *   `next.config.mjs` rule and set the site defaults in middleware instead;
+ *   the generator then overrides them with single strict values.
  * - Add the service worker header rules from `next.config.mjs` (headers()) for
  *   `/gift-bitcoin-lightning/sw.js` and `/de/bitcoin-lightning-verschenken/sw.js`:
  *   `Service-Worker-Allowed`, a minimal SW CSP and `Cache-Control: no-cache`.
