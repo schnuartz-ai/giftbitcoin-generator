@@ -42,6 +42,7 @@ function collectUrls(): string[] {
       if (url.origin !== window.location.origin) return;
       if (url.protocol !== "https:" && url.protocol !== "http:") return;
       if (url.pathname.startsWith("/api/")) return;
+      if (url.searchParams.has("_rsc")) return;
       if (/\.mp4$/i.test(url.pathname)) return;
       urls.add(url.href);
     } catch {
